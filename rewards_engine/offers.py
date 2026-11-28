@@ -59,6 +59,15 @@ class Offer:
         return ((self.valid_from is None or day >= self.valid_from)
                 and (self.valid_until is None or day <= self.valid_until))
 
+    def inactive_reason(self, at: datetime | date | None = None) -> str | None:
+        """Why this offer is not running on that India day, or None if it is."""
+        day = offer_day(at)
+        if self.valid_until is not None and day > self.valid_until:
+            return f"Offer not applied: {self.label} ended on {self.valid_until:%d %b %Y}"
+        if self.valid_from is not None and day < self.valid_from:
+            return f"Offer not applied: {self.label} starts on {self.valid_from:%d %b %Y}"
+        return None
+
     @property
     def replaces_reward(self) -> bool:
         """Buying a voucher is a prepaid/gift-card load for the issuer: it earns no card reward, so the voucher discount
@@ -97,7 +106,8 @@ class AppliedOffer:
     def as_dict(self, lean: bool = False) -> dict:
         o = self.offer
         d = {"id": o.id, "label": o.label, "kind": o.kind, "paise": self.paise,
-             "source": o.source, "verified_on": o.verified_on, "confidence": o.confidence}
+             "source": o.source, "verified_on": o.verified_on, "confidence": o.confidence,
+             "valid_until": o.valid_until.isoformat() if o.valid_until else None}
         if not lean:
             d["inr"] = self.paise / 100          # deprecated display float for legacy clients
         return d
@@ -196,6 +206,12 @@ class OfferBook:
                 if v > 0 and (best is None or v > best.paise):
                     best = AppliedOffer(o, v)
         return best
+
+    def inactive_for(self, card_id: str, txn: Transaction, at: datetime | date | None = None) -> list[str]:
+        """Reasons for offers that would apply to this card and payment but are outside their validity window."""
+        day = offer_day(at)
+        return [r for o in self._by_merchant.get(txn.merchant or "", ())
+                if o.applies(card_id, txn) and (r := o.inactive_reason(day))]
 
     def value_paise(self, card_id: str, txn: Transaction, used: dict[str, int] | None = None,
                     at: datetime | date | None = None) -> int:

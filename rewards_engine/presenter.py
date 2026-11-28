@@ -156,10 +156,13 @@ class Presenter:
         return block_reason(txn, (MERCHANTS.get(txn.merchant or "") or (None,))[0])
 
     def present(self, rec, txn: Transaction, include_offers: bool, explain: bool = True, lean: bool = False,
-                rules: bool = False, offer_usage: dict[str, int] | None = None):
+                rules: bool = False, offer_usage: dict[str, int] | None = None, on: str | None = None):
         """Shape a Recommendation for the wire. With offers on, cards are ranked by reward net of surcharge PLUS the
-        best instant offer (same tie-breaks as the engine); otherwise it is the engine's own order, untouched."""
+        best instant offer (same tie-breaks as the engine); otherwise it is the engine's own order, untouched.
+        `on` is the payment's date (default today): offers outside their validity window that day are skipped and,
+        with explain on, the card says which offer was skipped and why."""
         book: OfferBook = self.offers["book"]
+        day = date.fromisoformat(on) if on else None
         applied: dict = {}
         why_not = self.blocked(txn) if rules else None
         if why_not:      # nothing can be paid this way: every card is shown as unavailable, with the reason
@@ -172,7 +175,7 @@ class Presenter:
             eligible = []
             for e in rec.ranked:
                 if e.eligible:
-                    e2, a = with_offer(e, book.best_for(e.card_id, txn, offer_usage))
+                    e2, a = with_offer(e, book.best_for(e.card_id, txn, offer_usage, day))
                     applied[e.card_id] = a
                     eligible.append(e2)
             eligible.sort(key=lambda e: (-(e.net_paise + (applied[e.card_id].paise if applied[e.card_id] else 0)),
@@ -184,5 +187,7 @@ class Presenter:
             o = out(e, a.as_dict(lean) if a else None, lean, txn.amount_paise)
             if a and explain:
                 o["why"] = [*e.explanation, f"Offer: {a.offer.label} → ₹{a.paise / 100:,.2f}"]
+            if explain and include_offers and e.eligible and (skipped := book.inactive_for(e.card_id, txn, day)):
+                o["why"] = [*o["why"], *skipped]
             outs.append(o)
         return (outs[0] if outs and outs[0]["eligible"] else None), outs
