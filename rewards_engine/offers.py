@@ -11,11 +11,25 @@ import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from .models import Channel, Transaction
 
 DEFAULT_OFFERS_PATH = Path(__file__).resolve().parent.parent / "data" / "offers.json"
+IST = ZoneInfo("Asia/Kolkata")   # offer dates are India calendar days, whatever the server clock's zone
+
+
+def offer_day(at: datetime | date | None = None) -> date:
+    """The India calendar day an offer check happens on. A naive datetime is taken as UTC (server time)."""
+    if at is None:
+        at = datetime.now(IST)
+    if isinstance(at, datetime):
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=ZoneInfo("UTC"))
+        return at.astimezone(IST).date()
+    return at
 
 
 class OfferError(ValueError):
@@ -37,6 +51,13 @@ class Offer:
     source: str | None
     verified_on: str | None
     confidence: str
+    valid_from: date | None = None    # inclusive, India day; None = no start limit
+    valid_until: date | None = None   # inclusive, India day; None = no end limit
+
+    def is_active(self, at: datetime | date | None = None) -> bool:
+        day = offer_day(at)
+        return ((self.valid_from is None or day >= self.valid_from)
+                and (self.valid_until is None or day <= self.valid_until))
 
     @property
     def replaces_reward(self) -> bool:
@@ -88,6 +109,17 @@ def _int(v, where: str, lo: int = 0, hi: int | None = None) -> int:
     return v
 
 
+def _date(v, where: str) -> date | None:
+    if v is None:
+        return None
+    try:
+        if isinstance(v, str) and len(v) == 10:
+            return date.fromisoformat(v)
+    except ValueError:
+        pass
+    raise OfferError(f"{where}: must be a YYYY-MM-DD date or null")
+
+
 def parse_offers(data: dict) -> tuple[Offer, ...]:
     if not isinstance(data, dict) or not isinstance(data.get("offers"), list):
         raise OfferError("root: must be an object with an 'offers' list")
@@ -108,6 +140,9 @@ def parse_offers(data: dict) -> tuple[Offer, ...]:
         except ValueError as e:
             raise OfferError(f"{w}: {e}") from None
         cap = d.get("cap_paise")
+        vf, vu = _date(d.get("valid_from"), f"{w}.valid_from"), _date(d.get("valid_until"), f"{w}.valid_until")
+        if vf and vu and vf > vu:
+            raise OfferError(f"{w}: valid_from {vf} is after valid_until {vu}")
         out.append(Offer(
             id=d["id"], label=str(d.get("label") or d["id"]), kind=str(d.get("kind", "offer")),
             merchants=frozenset(d["merchants"]), cards=frozenset(d["cards"]), channels=channels,
@@ -116,7 +151,7 @@ def parse_offers(data: dict) -> tuple[Offer, ...]:
             cycle_cap_paise=None if d.get("cycle_cap_paise") is None else _int(d["cycle_cap_paise"], f"{w}.cycle_cap_paise", 1),
             min_txn_paise=_int(d.get("min_txn_paise", 0), f"{w}.min_txn_paise"),
             source=d.get("source"), verified_on=d.get("verified_on"),
-            confidence=str(d.get("confidence", "illustrative"))))
+            confidence=str(d.get("confidence", "illustrative")), valid_from=vf, valid_until=vu))
     return tuple(out)
 
 
@@ -143,14 +178,17 @@ class OfferBook:
             return cls((), "none")
         return cls.from_data(json.loads(p.read_text()))
 
-    def best_for(self, card_id: str, txn: Transaction, used: dict[str, int] | None = None) -> AppliedOffer | None:
+    def best_for(self, card_id: str, txn: Transaction, used: dict[str, int] | None = None,
+                 at: datetime | date | None = None) -> AppliedOffer | None:
         """The single best applicable offer for this card and payment, or None.
 
         `used` is what this user has already had from each offer this cycle (offer id -> paise): an offer with a
-        per-cycle limit stops paying once the limit is reached, so repeated payments do not overstate the savings."""
+        per-cycle limit stops paying once the limit is reached, so repeated payments do not overstate the savings.
+        `at` is when the payment happens (default: now); offers outside their validity window are skipped."""
         best: AppliedOffer | None = None
+        day = offer_day(at)
         for o in self._by_merchant.get(txn.merchant or "", ()):
-            if o.applies(card_id, txn):
+            if o.is_active(day) and o.applies(card_id, txn):
                 v = o.value_paise(txn)
                 if o.cycle_cap_paise is not None:
                     v = min(v, max(0, o.cycle_cap_paise - (used or {}).get(o.id, 0)))
@@ -159,8 +197,9 @@ class OfferBook:
                     best = AppliedOffer(o, v)
         return best
 
-    def value_paise(self, card_id: str, txn: Transaction, used: dict[str, int] | None = None) -> int:
-        a = self.best_for(card_id, txn, used)
+    def value_paise(self, card_id: str, txn: Transaction, used: dict[str, int] | None = None,
+                    at: datetime | date | None = None) -> int:
+        a = self.best_for(card_id, txn, used, at)
         return a.paise if a else 0
 
 
