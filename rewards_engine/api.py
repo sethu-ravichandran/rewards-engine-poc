@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -173,7 +173,8 @@ def create_app(settings: Settings | None = None, rules_path: str | Path | None =
         usage = P.usage_paise(body.cycle_usage, body.cycle_usage_paise)
         lean = body.transaction.amount_paise is not None   # response shape follows request shape
         rec = optimize(wallet, txn, P.states_of(usage), explain=explain)
-        best, outs = P.present(rec, txn, body.include_offers, explain, lean, body.channel_rules, body.offer_usage_paise)
+        best, outs = P.present(rec, txn, body.include_offers, explain, lean, body.channel_rules, body.offer_usage_paise,
+                                body.transaction.on)
         result = {"best": best, "ranked": outs}
         if body.channel_rules:      # advice only when it applies, so the response keeps its usual shape otherwise
             why_not = P.blocked(txn)
@@ -183,7 +184,8 @@ def create_app(settings: Settings | None = None, rules_path: str | Path | None =
         return Response(dumps(result), media_type=JSON)
 
     def run_batch(snap, body: BatchIn) -> bytes:
-        wallet = P.wallet_of(snap, body.wallet, P.day_of(body.transactions))
+        day = P.day_of(body.transactions)
+        wallet = P.wallet_of(snap, body.wallet, day)
         usage = P.usage_paise(body.cycle_usage, body.cycle_usage_paise)
         txns = [P.txn_of(t) for t in body.transactions]
         lean = body.transactions[0].amount_paise is not None
@@ -193,7 +195,7 @@ def create_app(settings: Settings | None = None, rules_path: str | Path | None =
         tot_reward = tot_surcharge = tot_net = tot_offer = 0
         for txn in txns:
             rec = optimize(wallet, txn, states, explain=body.explain)
-            best, outs = P.present(rec, txn, body.include_offers, body.explain, lean, body.channel_rules, ousage)
+            best, outs = P.present(rec, txn, body.include_offers, body.explain, lean, body.channel_rules, ousage, day)
             if best is not None:
                 tot_reward += best["reward_paise"]; tot_surcharge += best["surcharge_paise"]
                 tot_net += best["net_paise"]; tot_offer += best["offer_paise"]
@@ -246,7 +248,8 @@ def create_app(settings: Settings | None = None, rules_path: str | Path | None =
             rec = optimize(wallet, txn, states)
             if body.channel_rules and P.blocked(txn):
                 raise HTTPException(422, P.blocked(txn))
-            best, outs = P.present(rec, txn, body.include_offers, True, lean, body.channel_rules, ousage)
+            best, outs = P.present(rec, txn, body.include_offers, True, lean, body.channel_rules, ousage,
+                                    body.transaction.on)
             chosen_id = body.card_id or (best["card_id"] if best else None)
             if chosen_id is None:
                 raise HTTPException(422, "no eligible card for this transaction")
@@ -258,7 +261,8 @@ def create_app(settings: Settings | None = None, rules_path: str | Path | None =
                 raise HTTPException(422, f"{card.name} cannot be used for this transaction")
             used = next(o for o in outs if o["card_id"] == card.id)
             if (used.get("offer") or {}).get("kind") == "voucher":   # a voucher purchase earns no card reward and uses no cap
-                ev, _ = with_offer(ev, offers["book"].best_for(card.id, txn, ousage))
+                ev, _ = with_offer(ev, offers["book"].best_for(card.id, txn, ousage,
+                                                                 body.transaction.on and date.fromisoformat(body.transaction.on)))
             else:
                 consume(card, txn, states[card.id], ev)
             left = max(0, (best["total_paise"] if best else 0) - used["total_paise"])

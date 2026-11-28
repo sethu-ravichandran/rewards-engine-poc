@@ -2,7 +2,7 @@
 
 *A proof of work by Sethu Ravichandran, backend engineer.*
 
-1. **What it does:** given a payment and the cards someone holds, it picks the card (or UPI route, or offer) that keeps the most rupees and says why. Money is integer paise throughout, and 212 tests check it.
+1. **What it does:** given a payment and the cards someone holds, it picks the card (or UPI route, or offer) that keeps the most rupees and says why. Money is integer paise throughout, and 229 tests check it.
 2. **Most interesting result:** planning a month of 22 payments together beats paying one at a time by **₹500.80** (₹10,415.75 vs ₹9,914.95), because a scarce cap is saved for the payment that earns most from it. The search is exhaustive.
 3. **Try it:** **https://rewards-engine-poc.vercel.app/**
 
@@ -61,7 +61,7 @@ client ──> FastAPI: validate, paise only ──> presenter: offers + channel
 | Piece | What it does | Where |
 |---|---|---|
 | **Engine** | Rules matched by merchant > MCC > category > channel; per-cycle caps (overflow earns base rate); exclusions; surcharges with waiver windows; channel rules (UPI is RuPay-only); an explanation for every result | `rewards_engine/engine.py`, `models.py` |
-| **Offers** | Instant discounts (bank offers, vouchers) with a per-payment cap, a minimum order and a **per-user per-cycle limit** (tracked in the ledger, so the sixth ₹90 voucher is the last full one and the eighth pays nothing), online or in-store-tap. Kept *outside* the engine so reward maths and its tests are untouched, and so predicted rewards stay comparable to what the issuer credits | `rewards_engine/offers.py`, `data/offers.json` |
+| **Offers** | Instant discounts (bank offers, vouchers) with a per-payment cap, a minimum order and a **per-user per-cycle limit** (tracked in the ledger, so the sixth ₹90 voucher is the last full one and the eighth pays nothing), online or in-store-tap, and a **validity window** (`valid_from`/`valid_until`, inclusive India calendar days): a payment is priced on its own date, an expired offer is skipped with the reason ("ended on 15 Nov 2026"), and the app flags offers that end within a week. Kept *outside* the engine so reward maths and its tests are untouched, and so predicted rewards stay comparable to what the issuer credits | `rewards_engine/offers.py`, `data/offers.json` |
 | **Channel rules + guidance** | Online-only merchants cannot be tapped or swiped; contactless above ₹5,000 needs a PIN; in-store tap offers make Tap different from Card; a payment that loses money gets advice (split a petrol fill into the waiver band, use a bank transfer for rent). Opt-in (`channel_rules`), outside the engine | `rewards_engine/channels.py` |
 | **Lookahead planner** | Chooses cards for a *sequence* of payments so scarce caps are saved for where they pay most. Exact branch-and-bound that starts from greedy, so it is never worse, and says whether it finished | `rewards_engine/planner.py` |
 | **Forecast** | Predicts the rest of the cycle from the user's own ledger (recurring merchant / channel patterns, typical amounts), with a stated confidence, so the planner needs no input from the caller | `rewards_engine/forecast.py` |
@@ -158,7 +158,7 @@ rules hot-reload); a result cache, rate limiter and metrics registry were built 
 ## Known simplifications, and what I would do next
 
 - **Rules are illustrative**, hand-written for 5 cards. Next: the extraction-and-review workflow above, with `confidence: reviewed` only after a person checks the T&Cs.
-- **Offers are illustrative** and single-offer-per-card (no stacking); each carries a per-cycle limit but no expiry dates. Next: a real offer source with freshness tracking, and offers that depend on card network/BIN.
+- **Offers are illustrative** and single-offer-per-card (no stacking); each carries a per-cycle limit and a validity window, but the month planner and forecast still check offers against today rather than each planned payment's date. Next: a real offer source with freshness tracking, and offers that depend on card network/BIN.
 - **The forecast is simple** (recurring patterns, medians, no seasonality) and low-confidence for a new user; the planner's advice is only as good as it. Reward points are flattened to rupee value.
 - **Reconciliation needs issuer statement data**; the app demonstrates it with a simulated statement. Statement dates and effective-dated rules are not modelled (cycles are calendar months).
 - **SQLite** is the right size for a PoC. It runs in memory (`USER_DB=:memory:`) or in a file, with one write lock. There is **no authentication, by design for a proof of work**: a user id is a bearer secret, which is fine for a demo and not for production.

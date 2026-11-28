@@ -1,5 +1,5 @@
 {
-  "_note": "Illustrative merchant and bank offers for the Checkout route. Not live offers; shaped like real ones (instant discount / voucher with a cap and a minimum order). Offers are instant discounts, so they are separate from card rewards, which are credited later. cap_paise limits one payment; cycle_cap_paise limits what one user can get from the offer in a statement cycle.",
+  "_note": "Illustrative merchant and bank offers for the Checkout route. Not live offers; shaped like real ones (instant discount / voucher with a cap and a minimum order). Offers are instant discounts, so they are separate from card rewards, which are credited later. cap_paise limits one payment; cycle_cap_paise limits what one user can get from the offer in a statement cycle. valid_from and valid_until are inclusive calendar dates in India time (Asia/Kolkata); null means open-ended.",
   "offers": [
     {
       "id": "swiggy_voucher_6",
@@ -20,7 +20,9 @@
       "source": "Voucher partner (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 60000
+      "cycle_cap_paise": 60000,
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-03-31"
     },
     {
       "id": "hdfc_amazon_10",
@@ -42,7 +44,9 @@
       "source": "Bank offer page (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 200000
+      "cycle_cap_paise": 200000,
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-03-31"
     },
     {
       "id": "myntra_icici_10",
@@ -63,7 +67,9 @@
       "source": "Bank offer page (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 75000
+      "cycle_cap_paise": 75000,
+      "valid_from": "2026-11-01",
+      "valid_until": "2026-12-01"
     },
     {
       "id": "croma_sbi_7",
@@ -84,7 +90,9 @@
       "source": "Bank offer page (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 150000
+      "cycle_cap_paise": 150000,
+      "valid_from": "2026-10-15",
+      "valid_until": "2026-11-15"
     },
     {
       "id": "dmart_tap_hdfc_5",
@@ -106,7 +114,9 @@
       "source": "Bank offer page (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 50000
+      "cycle_cap_paise": 50000,
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-03-31"
     },
     {
       "id": "apollo_tap_sbi_10",
@@ -127,7 +137,9 @@
       "source": "Bank offer page (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 20000
+      "cycle_cap_paise": 20000,
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-03-31"
     },
     {
       "id": "bigbasket_upi_3",
@@ -148,7 +160,9 @@
       "source": "UPI partner (illustrative)",
       "verified_on": null,
       "confidence": "illustrative",
-      "cycle_cap_paise": 30000
+      "cycle_cap_paise": 30000,
+      "valid_from": "2026-10-01",
+      "valid_until": "2027-03-31"
     }
   ]
 }

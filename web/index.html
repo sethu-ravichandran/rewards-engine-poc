@@ -749,6 +749,13 @@ function setChannel(ch, silent) {
 
 function txn(ch) { const p = paiseOf($("#amount").value); return {amount_paise: p, amount: p / 100, mcc: $("#mcc").value, channel: ch || state.channel, merchant: state.merchant === "other" ? null : state.merchant}; }
 const offerUsage = () => state.ledger.reduce((m, x) => (x.offer_id && x.offer_paise ? (m[x.offer_id] = (m[x.offer_id] || 0) + x.offer_paise) : 0, m), {});
+const todayIST = () => new Date().toLocaleDateString("en-CA", {timeZone: "Asia/Kolkata"});   // YYYY-MM-DD, the day offers are checked on
+function endsSoon(o) {                 // "ends in 3 days" for an offer ending within a week; offer dates are inclusive India days
+  if (!o || !o.valid_until) return "";
+  const d = Math.round((Date.parse(o.valid_until) - Date.parse(todayIST())) / 864e5);
+  return d < 0 || d > 7 ? "" : d === 0 ? "ends today" : d === 1 ? "ends tomorrow" : `ends in ${d} days`;
+}
+const skippedOffer = e => (e.why || []).find(w => w.startsWith("Offer not applied: "));
 const wire = t => ({amount_paise: t.amount_paise, mcc: t.mcc, channel: t.channel, merchant: t.merchant});
 const payload = (extra, ch) => ({transaction: wire(txn(ch)), wallet: [...state.wallet], cycle_usage_paise: state.usage, offer_usage_paise: offerUsage(), include_offers: true, channel_rules: true, ...extra});
 
@@ -850,7 +857,8 @@ function renderVerdict(best, ranked, advice) {
     } else d = `${rate}. The only card in your wallet that works here.`;
   }
   if (!zero) { const capped = ranked.find(e => e.eligible && e.card_id !== best.card_id && e.why.some(w => /₹0\.00 left in/.test(w))); if (capped) d += ` ${capped.card}'s cap is used up.`; }
-  if (!zero && best.offer) d += ` Includes ${fmt(best.offer.paise / 100)} from "${best.offer.label}".`;
+  if (!zero && best.offer) d += ` Includes ${fmt(best.offer.paise / 100)} from "${best.offer.label}"${endsSoon(best.offer) ? ", which " + endsSoon(best.offer) : ""}.`;
+  if (!best.offer && skippedOffer(best)) d += ` ${skippedOffer(best).slice(19)}, so it is not counted.`;
   swapText($("#heroDelta"), d);
   setProv(best);
   const why = best.why.join("|") + best.card_id + best.reward_paise;
@@ -909,7 +917,7 @@ function renderRows(ranked) {
       const amt = el.querySelector(".ramt"); amt.className = "ramt" + (val(e) < 0 ? " neg" : val(e) > 0 ? " pos" : "");
       if (e.eligible) roll(amt, val(e), 600); else { amt._v = 0; amt.textContent = "–"; }
       el.querySelector(".rmeta").textContent = e.eligible
-        ? `${(e.effective_rate_bps / 100).toFixed(2)}% rewards${e.offer ? " + " + (e.offer_rate_bps / 100).toFixed(2) + "% offer" : ""} · ${e.rule ? prettyRule(e.rule, true) : "base rate"}${e.surcharge_paise ? " · surcharge " + fmt(e.surcharge_paise / 100) : ""}${e.offer ? " · " + e.offer.label : ""}`
+        ? `${(e.effective_rate_bps / 100).toFixed(2)}% rewards${e.offer ? " + " + (e.offer_rate_bps / 100).toFixed(2) + "% offer" : ""} · ${e.rule ? prettyRule(e.rule, true) : "base rate"}${e.surcharge_paise ? " · surcharge " + fmt(e.surcharge_paise / 100) : ""}${e.offer ? " · " + e.offer.label + (endsSoon(e.offer) ? " (" + endsSoon(e.offer) + ")" : "") : skippedOffer(e) ? " · offer not running today" : ""}`
         : pw(e.why[e.why.length - 1]);
       el.querySelector(".rbar i").style.width = e.eligible ? Math.max(0, val(e)) / max * 100 + "%" : "0%";
       el.querySelector(".use").style.display = e.eligible ? "" : "none";

@@ -9,6 +9,7 @@ Both run the existing engine and offer book per option; nothing here changes how
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -30,20 +31,20 @@ def load_prices(path: Path = PRICES_PATH) -> dict:
 
 
 def register_compare_routes(app: FastAPI, catalog, offers, P: Presenter) -> None:
-    def best_for(wallet, txn: Transaction, ousage):
+    def best_for(wallet, txn: Transaction, ousage, on: str | None = None):
         """Best option for one transaction as (name, card_id, reward, offer, total, reason) or a block reason."""
         why = P.blocked(txn)
         if why:
             return {"available": False, "reason": why}
         rec = optimize(wallet, txn, {}, explain=False)
-        best, _ = P.present(rec, txn, True, False, True, True, ousage)
+        best, _ = P.present(rec, txn, True, False, True, True, ousage, on)
         pick = None
         if best:
             pick = {"name": best["card"], "card_id": best["card_id"], "reward_paise": best["reward_paise"],
                     "surcharge_paise": best["surcharge_paise"], "offer_paise": best["offer_paise"],
                     "offer": (best.get("offer") or {}).get("label"), "total_paise": best["total_paise"]}
         if txn.channel is Channel.UPI:        # a plain bank account earns no card reward but can still get a UPI offer
-            a = offers["book"].best_for(BANK, txn, ousage)
+            a = offers["book"].best_for(BANK, txn, ousage, on and date.fromisoformat(on))
             if a and (pick is None or a.paise > pick["total_paise"]):
                 pick = {"name": "Bank account (UPI)", "card_id": None, "reward_paise": 0, "surcharge_paise": 0,
                         "offer_paise": a.paise, "offer": a.offer.label, "total_paise": a.paise}
@@ -59,7 +60,7 @@ def register_compare_routes(app: FastAPI, catalog, offers, P: Presenter) -> None
         rows = []
         for ch in ROUTES:
             t = Transaction(base.amount_paise, base.mcc, ch, base.merchant)
-            rows.append({"channel": ch.value, **best_for(wallet, t, ousage)})
+            rows.append({"channel": ch.value, **best_for(wallet, t, ousage, body.transaction.on)})
         ok = [r for r in rows if r["available"]]
         win = max(ok, key=lambda r: (r["total_paise"], r["channel"] != "upi")) if ok else None   # ties prefer a card route
         for r in rows:
@@ -80,7 +81,7 @@ def register_compare_routes(app: FastAPI, catalog, offers, P: Presenter) -> None
             m = ls["merchant"]
             name, mcc = MERCHANTS.get(m, (m, "5311"))
             t = Transaction(ls["price_paise"], mcc, Channel.ONLINE, m)
-            r = best_for(wallet, t, {})
+            r = best_for(wallet, t, {}, body.on)
             eff = ls["price_paise"] - r["total_paise"] if r["available"] else ls["price_paise"]
             rows.append({"merchant": m, "merchant_name": name, "price_paise": ls["price_paise"],
                          "effective_paise": eff, **{k: r[k] for k in ("name", "reward_paise", "offer_paise", "offer", "total_paise") if k in r}})
